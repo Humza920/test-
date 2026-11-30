@@ -1,0 +1,33 @@
+{
+  "name": "worklens",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "WorkLens: Windows workforce & application time tracker (agent + MongoDB server + dashboard)",
+  "workspaces": [
+    "agent",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "npm run build -w web && concurrently -k -n backend,agent,frontend -c green,blue,magenta \"npm:dev -w server\" \"npm:dev -w agent\" \"npm:dev -w web\"",
+    "dev:backend": "npm run dev -w server",
+    "dev:frontend": "npm run dev -w web",
+    "dev:agent": "npm run build -w web && npm run dev -w agent",
+    "build": "npm run build -w agent && npm run build -w server && npm run build -w web",
+    "start": "npm run build && concurrently -k -n backend,agent,frontend -c green,blue,magenta \"npm:start -w server\" \"npm:start -w agent\" \"npm:start -w web\"",
+    "start:backend": "npm run build -w server && npm run start -w server",
+    "start:frontend": "npm run build -w web && npm run start -w web",
+    "start:agent": "npm run build -w web && npm run build -w agent && npm run start -w agent",
+    "seed:server": "npm run seed -w server",
+    "typecheck": "npm run typecheck -w agent && npm run typecheck -w server && npm run typecheck -w web",
+    "package:agent": "node scripts/package-agent.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "esbuild": "^0.25.0"
+  },
+  "engines": {
+    "node": ">=22.13"
+  }
+}
