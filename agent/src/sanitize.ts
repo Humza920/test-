@@ -7,7 +7,7 @@
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 const URL_LIKE = /\b(?:https?:\/\/|www\.)\S+/gi;
 const LONG_NUMBER = /\b\d{5,}\b/g;
-const PATH_LIKE = /[A-Za-z]:\\\S*/g;
+const PATH_LIKE = /[A-Za-z]:\\\S*|(?:^|(?<=\s))~?\/[\w.-]+\/\S*/g;
 const SEP = /\s+[-–—]\s+/; // " - ", " – ", " — "
 
 function clean(value: string | undefined): string | null {

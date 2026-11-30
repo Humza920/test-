@@ -5,7 +5,7 @@ import { formatDuration, formatTime } from '../format';
 import { DayStatusPill, formatHHMM, formatWorkDays } from './attendanceUi';
 import { Card } from './ui';
 
-/** Employee check-in / check-out. The location is read from Windows by the agent and verified by the server. */
+/** Employee check-in / check-out. The location is read from the OS (Windows Location / Linux Wi-Fi positioning) by the agent and verified by the server. */
 export function AttendanceCard({ date, today }: { date: string; today: string }) {
   const [report, setReport] = useState<AttendanceReport | null>(null);
   const [busy, setBusy] = useState<'in' | 'out' | null>(null);
@@ -35,6 +35,14 @@ export function AttendanceCard({ date, today }: { date: string; today: string })
   }, [load]);
 
   const punch = async (kind: 'in' | 'out') => {
+    if (
+      kind === 'out' &&
+      report &&
+      !report.checkedIn &&
+      !window.confirm('You did not check in today. Record a check-out only? The day will be marked "Missing punch".')
+    ) {
+      return;
+    }
     setBusy(kind);
     setError(null);
     setNotice(null);
@@ -55,7 +63,7 @@ export function AttendanceCard({ date, today }: { date: string; today: string })
   const liveExtra = report?.checkedIn && report.openSince && isToday ? Math.max(0, (Math.min(now, Date.parse(report.window.end)) - Math.max(Date.parse(report.openSince), Date.parse(report.window.start))) / 1000) : 0;
   const closedSeconds = report
     ? report.sessions.reduce((n, s) => {
-        if (!s.checkOutAt) return n;
+        if (!s.checkOutAt || !s.checkInAt || s.missedCheckIn || s.missedCheckOut) return n;
         const start = Math.max(Date.parse(s.checkInAt), Date.parse(report.window.start));
         const end = Math.min(Date.parse(s.checkOutAt), Date.parse(report.window.end));
         return n + Math.max(0, (end - start) / 1000);
@@ -95,7 +103,8 @@ export function AttendanceCard({ date, today }: { date: string; today: string })
               <button
                 type="button"
                 onClick={() => void punch('out')}
-                disabled={!!busy || !report || !report.checkedIn}
+                // Without an open check-in, a check-out is still allowed once per day (forgot to check in).
+                disabled={!!busy || !report || (!report.checkedIn && report.sessions.length > 0)}
                 className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-500 disabled:shadow-none"
               >
                 {busy === 'out' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <LogOut className="h-4 w-4" aria-hidden />}
@@ -164,9 +173,19 @@ export function AttendanceCard({ date, today }: { date: string; today: string })
               {report.sessions.map((s) => (
                 <li key={s.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                   <span className="tabular text-slate-800">
-                    {formatTime(s.checkInAt)} – {s.checkOutAt ? formatTime(s.checkOutAt) : <span className="font-medium text-blue-700">now</span>}
+                    {s.checkInAt && !s.missedCheckIn ? formatTime(s.checkInAt) : <span className="font-medium text-orange-700">Missed check-in</span>} –{' '}
+                    {s.missedCheckOut ? (
+                      <span className="font-medium text-orange-700">Missed check-out</span>
+                    ) : s.checkOutAt ? (
+                      formatTime(s.checkOutAt)
+                    ) : (
+                      <span className="font-medium text-blue-700">now</span>
+                    )}
                   </span>
-                  <span className="truncate text-xs text-slate-500">{s.checkOutPlace?.startsWith('Auto') ? s.checkOutPlace : s.checkInPlace}</span>
+                  <span className="truncate text-xs text-slate-500">
+                    {(s.checkInPlace ?? s.checkOutPlace ?? '').startsWith('Auto') ? '' : (s.checkInPlace ?? s.checkOutPlace)}
+                    {(s.checkInMethod ?? s.checkOutMethod) === 'wifi' ? ' · via office Wi-Fi' : ''}
+                  </span>
                 </li>
               ))}
             </ul>

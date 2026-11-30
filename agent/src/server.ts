@@ -9,7 +9,7 @@ import { localDateString, parseDay } from './queries.js';
 import { AGENT_VERSION, SyncError, type Syncer } from './syncer.js';
 import type { Tracker } from './tracker.js';
 import type { Enforcer } from './enforcer.js';
-import { readPosition } from './location.js';
+import { readLocationEvidence } from './location.js';
 
 /**
  * Local agent API (127.0.0.1 only). The dashboard (served by the central server)
@@ -95,7 +95,7 @@ export function createServer(store: Store, tracker: Tracker, syncer: Syncer, enf
     });
   }
 
-  // ---- Attendance: location comes from Windows on this laptop, never from the browser ----
+  // ---- Attendance: location comes from the OS on this laptop, never from the browser ----
 
   app.get('/api/attendance', async (req, res) => {
     const day = parseDay(req.query.date);
@@ -113,15 +113,15 @@ export function createServer(store: Store, tracker: Tracker, syncer: Syncer, enf
 
   for (const kind of ['check-in', 'check-out'] as const) {
     app.post(`/api/attendance/${kind}`, async (_req, res) => {
-      let position;
+      let evidence;
       try {
-        position = await readPosition();
+        evidence = await readLocationEvidence();
       } catch (err) {
         res.status(422).json({ error: err instanceof Error ? err.message : String(err) });
         return;
       }
       try {
-        res.json(await syncer.serverCall('POST', `/api/device/attendance/${kind}`, position));
+        res.json(await syncer.serverCall('POST', `/api/device/attendance/${kind}`, evidence));
       } catch (err) {
         // Server refusals (outside the work place, outside the shift...) are passed through.
         const status = err instanceof SyncError && err.status ? (err.status === 401 ? 409 : err.status) : 502;

@@ -17,6 +17,16 @@ export interface ProbeSample {
   hwnd: number;
 }
 
+/** Platform probe: Windows (WindowsProbe) or Linux (LinuxProbe in probe-linux.ts). */
+export interface Probe {
+  sample(timeoutMs?: number): Promise<ProbeSample>;
+  /** Closes the active tab of a browser window (only if it is still in front). */
+  closeTab(hwnd: number): Promise<boolean>;
+  /** Shows a notice to the employee without blocking the agent. */
+  notify(text: string): Promise<void>;
+  stop(): void;
+}
+
 /**
  * A single long-lived PowerShell process hosts a small compiled C# helper that
  * calls Win32 directly: GetForegroundWindow, GetWindowThreadProcessId,
@@ -172,7 +182,7 @@ while ($true) {
 
 type Pending = { resolve: (s: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout };
 
-export class WindowsProbe {
+export class WindowsProbe implements Probe {
   private child: ChildProcessWithoutNullStreams | null = null;
   private ready: Promise<void> | null = null;
   private queue: Pending[] = [];

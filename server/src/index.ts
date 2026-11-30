@@ -4,6 +4,7 @@ import { config, validateConfig } from './config.js';
 import { adminRouter } from './routes/admin.js';
 import { devicesRouter } from './routes/devices.js';
 import { adminAttendanceRouter, deviceAttendanceRouter } from './routes/attendance.js';
+import { finalizeAllDevices } from './attendance.js';
 
 validateConfig();
 
@@ -79,6 +80,12 @@ const server = app.listen(config.port, config.host, () => {
   console.log(`[server] API listening on http://localhost:${config.port}`);
   console.log(`[server] CORS origins: ${config.corsOrigins.join(', ')}`);
 });
+
+// Save the result of every finished day (absent days included) so attendance history
+// is complete and stays as it was. Shortly after start, then every 30 minutes.
+const finalizeRun = () => void finalizeAllDevices().catch((err) => console.error('[attendance] finalize', err));
+setTimeout(finalizeRun, 10_000).unref();
+setInterval(finalizeRun, 30 * 60_000).unref();
 
 async function shutdown(): Promise<void> {
   server.close();

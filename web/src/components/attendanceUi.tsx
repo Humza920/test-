@@ -6,6 +6,7 @@ const LABELS: Record<DayStatus, { label: string; className: string }> = {
   IN_PROGRESS: { label: 'In progress', className: 'border-blue-200 bg-blue-50 text-blue-700' },
   NOT_STARTED: { label: 'Not started', className: 'border-slate-200 bg-slate-50 text-slate-600' },
   SHORT: { label: 'Short hours', className: 'border-amber-200 bg-amber-50 text-amber-800' },
+  MISSING: { label: 'Missing punch', className: 'border-orange-200 bg-orange-50 text-orange-800' },
   ABSENT: { label: 'Absent', className: 'border-rose-200 bg-rose-50 text-rose-700' },
   OFF_DAY: { label: 'Off day', className: 'border-slate-200 bg-slate-50 text-slate-500' },
   NO_SHIFT: { label: 'No shift', className: 'border-slate-200 bg-slate-50 text-slate-500' },

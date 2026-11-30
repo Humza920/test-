@@ -70,3 +70,9 @@ export function parseDay(input: unknown, timeZone: string): { date: string; from
   const to = new Date(zonedMidnight(next.getUTCFullYear(), next.getUTCMonth(), next.getUTCDate(), tz));
   return { date, from, to };
 }
+
+/** YYYY-MM-DD shifted by `days` calendar days. */
+export function addDays(date: string, days: number): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}

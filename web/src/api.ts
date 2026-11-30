@@ -194,16 +194,26 @@ export interface WorkLocation {
   longitude: number;
   radiusMeters: number;
   active: boolean;
+  /** Office Wi-Fi BSSIDs entered by the admin. */
+  wifiBssids: string[];
+  /** Access points learned from laptops verified inside the place (trusted = seen by 2+ laptops). */
+  learnedWifi?: { total: number; trusted: number };
   deviceCount?: number;
 }
-export type LocationInput = Omit<WorkLocation, 'id' | 'deviceCount'>;
+export type LocationInput = Omit<WorkLocation, 'id' | 'deviceCount' | 'learnedWifi'> & { clearLearnedWifi?: boolean };
 
-export type DayStatus = 'OFF_DAY' | 'NOT_STARTED' | 'CHECKED_IN' | 'IN_PROGRESS' | 'COMPLETE' | 'SHORT' | 'ABSENT' | 'NO_SHIFT';
+export type DayStatus = 'OFF_DAY' | 'NOT_STARTED' | 'CHECKED_IN' | 'IN_PROGRESS' | 'COMPLETE' | 'SHORT' | 'MISSING' | 'ABSENT' | 'NO_SHIFT';
 
 export interface AttendanceSession {
   id: string;
-  checkInAt: string;
+  /** null when the employee forgot to check in (only checked out). */
+  checkInAt: string | null;
   checkOutAt: string | null;
+  /** Forgotten punches: the day shows as MISSING. */
+  missedCheckIn?: boolean;
+  missedCheckOut?: boolean;
+  checkInMethod?: 'gps' | 'wifi' | null;
+  checkOutMethod?: 'gps' | 'wifi' | null;
   checkInPlace: string | null;
   checkOutPlace: string | null;
   checkInDistance: number | null;
@@ -216,7 +226,7 @@ export interface AttendanceReport {
   shift: Shift | null;
   place: PublicPlace | null;
   isWorkDay: boolean;
-  window: { start: string; end: string; started: boolean; over: boolean };
+  window: { start: string; end: string; started: boolean; over: boolean; settled?: boolean };
   requiredSeconds: number;
   attendedSeconds: number;
   remainingSeconds: number;
@@ -224,6 +234,10 @@ export interface AttendanceReport {
   checkedIn: boolean;
   openSince: string | null;
   status: DayStatus;
+  missedCheckIns?: number;
+  missedCheckOuts?: number;
+  /** The day is over and its result is saved. */
+  finalized?: boolean;
   sessions: AttendanceSession[];
   assignment?: { shiftId: string | null; locationId: string | null };
 }
@@ -239,7 +253,33 @@ export interface AttendanceRow {
   firstCheckIn: string | null;
   lastCheckOut: string | null;
   checkedIn: boolean;
+  missedCheckIns?: number;
+  missedCheckOuts?: number;
   place: string | null;
+}
+
+export interface AttendanceHistoryDay {
+  date: string;
+  status: DayStatus;
+  requiredSeconds: number;
+  attendedSeconds: number;
+  activeSecondsInWindow: number;
+  firstCheckIn: string | null;
+  lastCheckOut: string | null;
+  missedCheckIns: number;
+  missedCheckOuts: number;
+  place: string | null;
+  shift: string | null;
+  finalized: boolean;
+}
+
+export interface AttendanceHistory {
+  serialNumber: string;
+  employeeName: string;
+  timezone: string;
+  from: string;
+  to: string;
+  days: AttendanceHistoryDay[];
 }
 
 export interface Incident {
@@ -418,6 +458,8 @@ export function adminApi(key: string) {
     deleteShift: (id: string) => request<{ ok: true }>(`${SERVER_BASE}/admin/shifts/${id}`, { method: 'DELETE', ...h }),
     attendance: (date?: string) => request<{ rows: AttendanceRow[] }>(`${SERVER_BASE}/admin/attendance${date ? `?date=${date}` : ''}`, h),
     deviceAttendance: (serial: string, date?: string) => request<AttendanceReport>(`${SERVER_BASE}/admin/devices/${s(serial)}/attendance${date ? `?date=${date}` : ''}`, h),
+    deviceAttendanceHistory: (serial: string, from: string, to: string) =>
+      request<AttendanceHistory>(`${SERVER_BASE}/admin/devices/${s(serial)}/attendance/history?from=${from}&to=${to}`, h),
     assign: (serial: string, body: { shiftId?: string | null; locationId?: string | null }) => request<{ device: Device }>(`${SERVER_BASE}/admin/devices/${s(serial)}/assignment`, { method: 'PUT', body: JSON.stringify(body), ...h }),
     incidents: (serial: string) => request<{ incidents: Incident[] }>(`${SERVER_BASE}/admin/devices/${s(serial)}/incidents`, h),
     remove: (serial: string) =>

@@ -2,7 +2,7 @@ import { clock } from './clock.js';
 import { resolveApp, toExecutableName, type AppCategory } from './apps.js';
 import type { Config } from './config.js';
 import type { SegmentState, Store } from './db.js';
-import type { ProbeSample, WindowsProbe } from './probe.js';
+import type { Probe, ProbeSample } from './probe.js';
 import { sanitizeContext } from './sanitize.js';
 
 export type LiveState = 'UNREGISTERED' | 'STARTING' | 'ACTIVE' | 'IDLE' | 'LOCKED' | 'PAUSED' | 'UNSUPPORTED' | 'ERROR';
@@ -61,7 +61,7 @@ export class Tracker {
   constructor(
     private readonly store: Store,
     private readonly cfg: Config,
-    private readonly probe: WindowsProbe | null,
+    private readonly probe: Probe | null,
   ) {
     // Employees cannot pause tracking. Clear any pause left by an older version.
     this.paused = false;

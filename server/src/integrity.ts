@@ -36,7 +36,7 @@ export async function checkClock(device: DeviceDoc, clientTime: Date, serverNow:
   if (type) {
     const open = await Attendance.findOne({ device: device._id, checkOutAt: null }).sort({ checkInAt: -1 });
     if (open) {
-      open.checkOutAt = new Date(Math.max(open.checkInAt.getTime(), serverNow.getTime()));
+      open.checkOutAt = new Date(Math.max(open.checkInAt?.getTime() ?? 0, serverNow.getTime()));
       open.checkOutGeo = { locationName: 'Auto: laptop clock was changed' } as never;
       await open.save();
     }

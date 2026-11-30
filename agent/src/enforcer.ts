@@ -1,8 +1,9 @@
 import { clock } from './clock.js';
 import { execFile } from 'node:child_process';
-import { categoryFor } from './apps.js';
+import { categoryFor, linuxAppKey } from './apps.js';
+import { killLinuxApp } from './probe-linux.js';
 import type { Store } from './db.js';
-import type { ProbeSample, WindowsProbe } from './probe.js';
+import type { Probe, ProbeSample } from './probe.js';
 import { localDateString } from './queries.js';
 
 /** A daily limit pushed by the admin (see server AppLimit). */
@@ -49,7 +50,7 @@ export class Enforcer {
 
   constructor(
     private readonly store: Store,
-    private readonly probe: WindowsProbe | null,
+    private readonly probe: Probe | null,
   ) {
     try {
       this.rules = JSON.parse(store.getSetting(POLICY_KEY) ?? '[]') as LimitRule[];
@@ -82,6 +83,8 @@ export class Enforcer {
   private matches(rule: LimitRule, sample: ProbeSample): 'process' | 'website' | null {
     const proc = sample.process.toLowerCase().replace(/\.exe$/, '');
     if (rule.processes.includes(proc)) return 'process';
+    // Linux: the admin may have typed a Linux name ("google-chrome") for a canonical app ("chrome").
+    if (process.platform === 'linux' && rule.processes.some((p) => linuxAppKey([p]) === proc)) return 'process';
     if (rule.keywords.length > 0 && categoryFor(sample.process) === 'browser') {
       const title = sample.title.toLowerCase();
       if (rule.keywords.some((k) => title.includes(k))) return 'website';
@@ -119,7 +122,9 @@ export class Enforcer {
 
   private async block(rule: LimitRule, kind: 'process' | 'website', sample: ProbeSample, date: string, nowMs: number): Promise<void> {
     let acted = false;
-    if (kind === 'process') {
+    if (kind === 'process' && process.platform === 'linux') {
+      acted = killLinuxApp(sample.pid, rule.processes);
+    } else if (kind === 'process') {
       try {
         process.kill(sample.pid);
         acted = true;

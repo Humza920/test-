@@ -53,7 +53,7 @@ export const config = {
   dataDir,
   /** Local outbox only: rows are deleted once the server has them. */
   dbFile: path.join(dataDir, 'worklens.db'),
-  trackerEnabled: process.platform === 'win32',
+  trackerEnabled: process.platform === 'win32' || process.platform === 'linux',
 };
 
 export type Config = typeof config;

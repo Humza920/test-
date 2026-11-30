@@ -2,7 +2,8 @@ import { config } from './config.js';
 import { clock } from './clock.js';
 import { Store } from './db.js';
 import { readIdentity, type DeviceIdentity } from './identity.js';
-import { WindowsProbe } from './probe.js';
+import { WindowsProbe, type Probe } from './probe.js';
+import { LinuxProbe } from './probe-linux.js';
 import { createServer } from './server.js';
 import { Syncer } from './syncer.js';
 import { Enforcer } from './enforcer.js';
@@ -11,7 +12,7 @@ import { Tracker } from './tracker.js';
 const store = new Store(config.dbFile);
 // Server-corrected clock: the laptop clock may be changed by the user.
 clock.init(store.getSetting('clock.offsetMs'), (v) => store.setSetting('clock.offsetMs', String(v)));
-const probe = config.trackerEnabled ? new WindowsProbe() : null;
+const probe: Probe | null = !config.trackerEnabled ? null : process.platform === 'win32' ? new WindowsProbe() : new LinuxProbe();
 const tracker = new Tracker(store, config, probe);
 
 let identity: DeviceIdentity | null = null;
@@ -22,7 +23,7 @@ tracker.shouldRecord = () => syncer.link().linked;
 const syncer = new Syncer(store, tracker, () => identity, config.syncIntervalMs, enforcer);
 
 if (!config.trackerEnabled) {
-  console.warn(`[worklens] tracker disabled: platform "${process.platform}" is not Windows.`);
+  console.warn(`[worklens] tracker disabled: platform "${process.platform}" is not supported (Windows and Linux only).`);
 }
 
 tracker.start();

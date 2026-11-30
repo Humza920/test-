@@ -31,7 +31,9 @@ import {
   adminApi,
   ApiError,
   type AdminApi,
+  type AttendanceHistory,
   type AttendanceReport,
+  type DayStatus,
   type AttendanceRow,
   type DeviceDetail,
   type DeviceList,
@@ -443,6 +445,145 @@ function DeviceListView({ api, onUnauthorized }: { api: AdminApi; onUnauthorized
   );
 }
 
+/** Day-by-day record of one laptop (every date, absent days included), with CSV download. */
+function AttendanceHistoryPanel({ api, serial }: { api: AdminApi; serial: string }) {
+  const todayStr = localDateString(new Date());
+  const shiftDate = (d: string, days: number) => {
+    const [y, m, dd] = d.split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, dd + days)).toISOString().slice(0, 10);
+  };
+  const [from, setFrom] = useState(shiftDate(todayStr, -29));
+  const [to, setTo] = useState(todayStr);
+  const [history, setHistory] = useState<AttendanceHistory | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    api
+      .deviceAttendanceHistory(serial, from, to)
+      .then((h) => !cancelled && (setHistory(h), setError(null)))
+      .catch((err) => !cancelled && setError((err as Error).message))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [api, serial, from, to]);
+
+  const counts = useMemo(() => {
+    const c: Partial<Record<DayStatus, number>> = {};
+    for (const d of history?.days ?? []) c[d.status] = (c[d.status] ?? 0) + 1;
+    return c;
+  }, [history]);
+
+  const downloadCsv = () => {
+    if (!history) return;
+    const esc = (v: unknown) => {
+      const t = v === null || v === undefined ? '' : String(v);
+      return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const rows = [
+      ['Date', 'Status', 'First check-in', 'Last check-out', 'Attended (h)', 'Required (h)', 'Active in shift (h)', 'Missed check-ins', 'Missed check-outs', 'Place', 'Shift'],
+      ...history.days.map((d) => [
+        d.date,
+        d.status,
+        d.firstCheckIn ? new Date(d.firstCheckIn).toLocaleTimeString() : '',
+        d.lastCheckOut ? new Date(d.lastCheckOut).toLocaleTimeString() : '',
+        (d.attendedSeconds / 3600).toFixed(2),
+        (d.requiredSeconds / 3600).toFixed(2),
+        (d.activeSecondsInWindow / 3600).toFixed(2),
+        d.missedCheckIns,
+        d.missedCheckOuts,
+        d.place ?? '',
+        d.shift ?? '',
+      ]),
+    ];
+    const blob = new Blob([rows.map((r) => r.map(esc).join(',')).join('\n')], { type: 'text/csv' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `attendance-${history.serialNumber}-${history.from}-to-${history.to}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  return (
+    <Card>
+      <CardHeader
+        icon={CalendarCheck}
+        title="Attendance history"
+        subtitle={
+          history
+            ? `${counts.COMPLETE ?? 0} complete · ${counts.SHORT ?? 0} short · ${counts.MISSING ?? 0} missing punch · ${counts.ABSENT ?? 0} absent`
+            : 'Every day is kept: absent days and forgotten punches included.'
+        }
+        action={
+          <button
+            type="button"
+            onClick={downloadCsv}
+            disabled={!history || history.days.length === 0}
+            className="h-8 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            Download CSV
+          </button>
+        }
+      />
+      <div className="flex flex-wrap items-end gap-3 px-5 pt-4">
+        <label className="flex flex-col gap-1.5">
+          <span className={labelClass}>From</span>
+          <input type="date" className={inputClass} value={from} max={to} onChange={(e) => e.target.value && setFrom(e.target.value)} />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className={labelClass}>To</span>
+          <input type="date" className={inputClass} value={to} min={from} onChange={(e) => e.target.value && setTo(e.target.value)} />
+        </label>
+        {loading && <Loader2 className="mb-3 h-4 w-4 animate-spin text-slate-400" aria-hidden />}
+      </div>
+      <div className="p-5">
+        {error ? (
+          <ErrorNote>{error}</ErrorNote>
+        ) : !history ? null : history.days.length === 0 ? (
+          <p className="text-sm text-slate-500">No days in this range (the laptop was registered later).</p>
+        ) : (
+          <div className="max-h-[420px] overflow-auto rounded-xl border border-slate-100">
+            <table className="w-full min-w-[560px] text-sm">
+              <thead className="sticky top-0 bg-slate-50 text-left text-[11px] font-medium uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-3 py-2 font-medium">Date</th>
+                  <th className="px-3 py-2 font-medium">Status</th>
+                  <th className="px-3 py-2 font-medium">In</th>
+                  <th className="px-3 py-2 font-medium">Out</th>
+                  <th className="px-3 py-2 font-medium">Attended</th>
+                </tr>
+              </thead>
+              <tbody>
+                {history.days.map((d) => (
+                  <tr key={d.date} className="border-t border-slate-100">
+                    <td className="tabular px-3 py-2 text-slate-800">{d.date}</td>
+                    <td className="px-3 py-2">
+                      <DayStatusPill status={d.status} />
+                    </td>
+                    <td className="tabular px-3 py-2 text-slate-700">
+                      {d.firstCheckIn ? formatTime(d.firstCheckIn) : d.missedCheckIns > 0 ? <span className="text-orange-700">Missed</span> : '—'}
+                    </td>
+                    <td className="tabular px-3 py-2 text-slate-700">
+                      {d.lastCheckOut ? formatTime(d.lastCheckOut) : d.missedCheckOuts > 0 ? <span className="text-orange-700">Missed</span> : '—'}
+                    </td>
+                    <td className="tabular px-3 py-2 text-slate-700">
+                      {formatDuration(d.attendedSeconds)}
+                      {d.requiredSeconds > 0 && <span className="text-slate-400"> / {formatDuration(d.requiredSeconds)}</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
 function DeviceAttendancePanel({ api, serial, date }: { api: AdminApi; serial: string; date: string }) {
   const [report, setReport] = useState<AttendanceReport | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -577,11 +718,22 @@ function DeviceAttendancePanel({ api, serial, date }: { api: AdminApi; serial: s
                 <tbody>
                   {report.sessions.map((s) => (
                     <tr key={s.id} className="border-t border-slate-100">
-                      <td className="tabular px-3 py-2 text-slate-800">{formatTime(s.checkInAt)}</td>
-                      <td className="tabular px-3 py-2 text-slate-800">{s.checkOutAt ? formatTime(s.checkOutAt) : <span className="font-medium text-blue-700">checked in</span>}</td>
+                      <td className="tabular px-3 py-2 text-slate-800">
+                        {s.checkInAt && !s.missedCheckIn ? formatTime(s.checkInAt) : <span className="font-medium text-orange-700">Missed</span>}
+                      </td>
+                      <td className="tabular px-3 py-2 text-slate-800">
+                        {s.missedCheckOut ? (
+                          <span className="font-medium text-orange-700">Missed</span>
+                        ) : s.checkOutAt ? (
+                          formatTime(s.checkOutAt)
+                        ) : (
+                          <span className="font-medium text-blue-700">checked in</span>
+                        )}
+                      </td>
                       <td className="px-3 py-2 text-xs text-slate-500">
-                        {s.checkInPlace}
+                        {s.checkInPlace ?? s.checkOutPlace}
                         {s.checkInDistance !== null ? ` (${s.checkInDistance} m)` : ''}
+                        {(s.checkInMethod ?? s.checkOutMethod) === 'wifi' && ' · office Wi-Fi'}
                         {s.checkOutPlace?.startsWith('Auto') && <span className="ml-1 font-medium text-rose-700">· {s.checkOutPlace}</span>}
                       </td>
                     </tr>
@@ -798,6 +950,7 @@ function DeviceDetailView({ api, serial, onUnauthorized }: { api: AdminApi; seri
 
       {d && <IncidentsPanel api={api} serial={d.serialNumber} />}
       {d && <DeviceAttendancePanel api={api} serial={d.serialNumber} date={date} />}
+      {d && <AttendanceHistoryPanel api={api} serial={d.serialNumber} />}
       {d && <LimitsManager api={api} serial={d.serialNumber} date={date} />}
       {day.error && <ErrorNote>{day.error}</ErrorNote>}
       {detail && <ActivityReport date={date} summary={day.summary} timeline={day.timeline} loading={day.loading} />}
@@ -837,11 +990,12 @@ function AttendanceView({ api }: { api: AdminApi }) {
     <>
       <PageTitle title="Attendance" subtitle="Check-ins, check-outs and shift hours for every laptop." action={<DatePicker date={date} today={today} onChange={setDate} />} />
       {error && <ErrorNote>{error}</ErrorNote>}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <StatCard icon={CheckCircle2} label="Checked in now" value={rows ? count((r) => r.checkedIn) : '—'} footer="Currently inside a session" />
         <StatCard icon={CalendarCheck} label="Hours complete" value={rows ? count((r) => r.status === 'COMPLETE') : '—'} footer="Met the required shift hours" />
         <StatCard icon={Clock3} label="Short hours" value={rows ? count((r) => r.status === 'SHORT') : '—'} footer="Shift ended before the required hours" />
-        <StatCard icon={AlertTriangle} label="Absent" value={rows ? count((r) => r.status === 'ABSENT') : '—'} footer="No check-in during the shift" />
+        <StatCard icon={AlertTriangle} label="Missing punch" value={rows ? count((r) => r.status === 'MISSING') : '—'} footer="Forgot to check in or check out" />
+        <StatCard icon={AlertTriangle} label="Absent" value={rows ? count((r) => r.status === 'ABSENT') : '—'} footer="No check-in or check-out" />
       </div>
       <Card>
         <CardHeader icon={CalendarCheck} title="Daily attendance" subtitle="Hours count only between the shift's start and end time" />
@@ -874,8 +1028,8 @@ function AttendanceView({ api }: { api: AdminApi }) {
                         <p className="font-mono text-[11px] text-slate-500">{r.device.serialNumber}</p>
                       </td>
                       <td className="px-3 py-3 text-xs text-slate-600">{r.shift ? `${r.shift.name} · ${r.shift.windowStart}–${r.shift.windowEnd}` : '—'}</td>
-                      <td className="tabular px-3 py-3 text-slate-700">{r.firstCheckIn ? formatTime(r.firstCheckIn) : '—'}</td>
-                      <td className="tabular px-3 py-3 text-slate-700">{r.checkedIn ? <span className="font-medium text-blue-700">checked in</span> : r.lastCheckOut ? formatTime(r.lastCheckOut) : '—'}</td>
+                      <td className="tabular px-3 py-3 text-slate-700">{r.firstCheckIn ? formatTime(r.firstCheckIn) : r.missedCheckIns ? <span className="text-orange-700">Missed</span> : '—'}</td>
+                      <td className="tabular px-3 py-3 text-slate-700">{r.checkedIn ? <span className="font-medium text-blue-700">checked in</span> : r.lastCheckOut ? formatTime(r.lastCheckOut) : r.missedCheckOuts ? <span className="text-orange-700">Missed</span> : '—'}</td>
                       <td className="px-3 py-3">
                         <p className="tabular text-slate-800">
                           {formatDuration(r.attendedSeconds)}
@@ -1081,7 +1235,14 @@ function ShiftsView({ api }: { api: AdminApi }) {
 // Locations
 // ============================================================================
 
-const emptyLocation: LocationInput = { name: '', address: null, latitude: 0, longitude: 0, radiusMeters: 150, active: true };
+const emptyLocation: LocationInput = { name: '', address: null, latitude: 0, longitude: 0, radiusMeters: 150, active: true, wifiBssids: [] };
+
+const MAC_IN_TEXT = /\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b/gi;
+
+/** MAC addresses in pasted text (nmcli / netsh output, one per line, comma separated...). */
+function bssidsIn(text: string): string[] {
+  return [...new Set((text.match(MAC_IN_TEXT) ?? []).map((m) => m.toLowerCase().replace(/-/g, ':')))];
+}
 
 function LocationForm({ initial, onSave, onCancel }: { initial: LocationInput; onSave: (l: LocationInput) => Promise<void>; onCancel?: () => void }) {
   const [name, setName] = useState(initial.name);
@@ -1089,6 +1250,8 @@ function LocationForm({ initial, onSave, onCancel }: { initial: LocationInput; o
   const [lat, setLat] = useState(initial.latitude ? String(initial.latitude) : '');
   const [lng, setLng] = useState(initial.longitude ? String(initial.longitude) : '');
   const [radius, setRadius] = useState(String(initial.radiusMeters));
+  const [wifiText, setWifiText] = useState((initial.wifiBssids ?? []).join('\n'));
+  const wifiFound = bssidsIn(wifiText);
   const [busy, setBusy] = useState(false);
   const [locating, setLocating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1125,13 +1288,22 @@ function LocationForm({ initial, onSave, onCancel }: { initial: LocationInput; o
     setBusy(true);
     setError(null);
     try {
-      await onSave({ name: name.trim(), address: address.trim() || null, latitude, longitude, radiusMeters: Math.round(Number(radius) || 150), active: initial.active });
+      await onSave({
+        name: name.trim(),
+        address: address.trim() || null,
+        latitude,
+        longitude,
+        radiusMeters: Math.round(Number(radius) || 150),
+        active: initial.active,
+        wifiBssids: wifiFound,
+      });
       if (!onCancel) {
         setName('');
         setAddress('');
         setLat('');
         setLng('');
         setRadius('150');
+        setWifiText('');
       }
     } catch (err) {
       setError((err as Error).message);
@@ -1167,6 +1339,20 @@ function LocationForm({ initial, onSave, onCancel }: { initial: LocationInput; o
           {locating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Crosshair className="h-4 w-4" aria-hidden />} Use my location
         </button>
       </div>
+      <label className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-6">
+        <span className={labelClass}>Office Wi-Fi (optional)</span>
+        <textarea
+          className={`${inputClass} h-24 py-2 font-mono text-xs`}
+          value={wifiText}
+          onChange={(e) => setWifiText(e.target.value)}
+          spellCheck={false}
+          placeholder={'Paste the output of "nmcli -f SSID,BSSID dev wifi" (Linux) or "netsh wlan show networks mode=bssid" (Windows) from a laptop in the office.'}
+        />
+        <span className="text-xs text-slate-500">
+          {wifiFound.length > 0 ? `${wifiFound.length} access point${wifiFound.length === 1 ? '' : 's'} found. ` : ''}
+          Laptops that cannot read their position (e.g. Linux) may check in when they see one of these networks. Networks are also learned automatically from laptops checked in here by location.
+        </span>
+      </label>
       <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-6">
         <button type="submit" disabled={busy} className="inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : onCancel ? null : <Plus className="h-4 w-4" aria-hidden />}
@@ -1247,6 +1433,25 @@ function LocationsView({ api }: { api: AdminApi }) {
                         </a>
                       </p>
                       <p className="text-xs text-slate-500">{l.deviceCount ?? 0} laptop{l.deviceCount === 1 ? '' : 's'} assigned</p>
+                      <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-slate-500">
+                        <Wifi className="h-3.5 w-3.5" aria-hidden />
+                        {(l.wifiBssids?.length ?? 0) + (l.learnedWifi?.trusted ?? 0) === 0
+                          ? 'No office Wi-Fi yet'
+                          : `${l.wifiBssids?.length ?? 0} Wi-Fi added · ${l.learnedWifi?.trusted ?? 0} learned`}
+                        {(l.learnedWifi?.total ?? 0) > (l.learnedWifi?.trusted ?? 0) && ` (${(l.learnedWifi?.total ?? 0) - (l.learnedWifi?.trusted ?? 0)} waiting for a 2nd laptop)`}
+                        {(l.learnedWifi?.total ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            className="text-blue-700 hover:underline"
+                            onClick={() =>
+                              window.confirm(`Forget the Wi-Fi networks learned for ${l.name}?`) &&
+                              void api.updateLocation(l.id, { clearLearnedWifi: true }).then(load).catch((err) => setError((err as Error).message))
+                            }
+                          >
+                            forget learned
+                          </button>
+                        )}
+                      </p>
                     </div>
                   </div>
                   <div className="flex gap-1.5">

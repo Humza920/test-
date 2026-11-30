@@ -1,6 +1,6 @@
 # WorkLens — Workforce & Application Time Tracker
 
-Windows workforce tracking in three separately runnable parts:
+Windows and Linux workforce tracking in three separately runnable parts:
 
 | Part | Folder | Stack | Port |
 |---|---|---|---|
@@ -29,7 +29,7 @@ Windows workforce tracking in three separately runnable parts:
 **Employee portal: `http://127.0.0.1:5173/#/`**
 - Opened with the laptop's **serial number**. It only opens on that laptop, because the serial must match the one registered there, so nobody can view someone else's data with their serial.
 - First visit: enter the serial and your name, email and department to register the laptop.
-- **Check in / Check out** buttons. The laptop's location is read from Windows and must be inside the admin's work place (e.g. STL), otherwise an error is shown.
+- **Check in / Check out** buttons. The laptop's location is read from the OS (Windows Location, or Wi-Fi positioning on Linux) and must be inside the admin's work place (e.g. STL), otherwise an error is shown. If no position can be read, seeing the office Wi-Fi is accepted instead.
 - Shift progress (e.g. 3h 20m of 8h done), app limits and time left, today's activity, apps and timeline.
 - No pause and no unlink: **tracking cannot be stopped by the employee**.
 
@@ -40,13 +40,14 @@ Windows workforce tracking in three separately runnable parts:
 | **Devices** | Look up any laptop by serial number. See owner, model, OS, live app, clock status, security alerts, attendance, limits and the full activity report per day. Disable, release (unlink) or delete a laptop. |
 | **Attendance** | All laptops for a day: first check-in, last check-out, hours vs required, status (Complete / Short / Absent / Checked in). |
 | **Shifts** | Create flexible shifts, e.g. window **09:00–21:00** with **8 h** to complete, on chosen weekdays. Mark one as default. Assign shifts per laptop. |
-| **Locations** | Create work places (name, coordinates or "Use my location", radius). Assign a place per laptop, or allow any place. |
+| **Locations** | Create work places (name, coordinates or "Use my location", radius, optional office Wi-Fi). Assign a place per laptop, or allow any place. |
 | **App limits** | Daily minutes per app or website for all laptops or a single laptop (YouTube 30 min, WhatsApp 20 min…), with how many minutes before to warn and an optional message shown when blocked. |
 
 ## Rules enforced
 
 - **Data lives on the server.** The agent records only after the laptop is registered, and deletes every row as soon as the server confirms it. The laptop keeps only unsent data (offline buffer) and today's limit usage.
-- **Check-in/out geofence.** The position comes from Windows Location (GPS/Wi-Fi) through the agent, not from the browser, and the server checks the distance to the work place (radius + up to 100 m accuracy). Check-in is also refused outside the shift window, on non-working days, while already checked in, or while the laptop clock is wrong. A session left open past its day is closed at that day's shift end.
+- **Check-in/out geofence.** The position comes from the OS through the agent (Windows Location; on Linux nearby Wi-Fi looked up in BeaconDB, or GeoClue), not from the browser, and the server checks the distance to the work place (radius + up to 100 m accuracy). Check-in is also refused outside the shift window, on non-working days, while already checked in, or while the laptop clock is wrong. A session left open past its day is closed at that day's shift end.
+- **Office Wi-Fi fallback.** When the laptop cannot produce a position (e.g. Linux in an area the public Wi-Fi database does not cover), check-in is accepted if it sees one of the work place's access points (BSSIDs). The admin can paste them on the Locations page (`nmcli -f SSID,BSSID dev wifi` or `netsh wlan show networks mode=bssid`), and they are learned automatically from laptops verified inside the geofence by position. A learned access point is trusted only after 2 different laptops saw it there, and randomised/hotspot MACs are never learned.
 - **Server time is the only clock.** Check-in/out times are stamped by the server. On every sync the server compares the laptop clock with its own. If it jumps by more than 2 minutes (the employee changed the date/time), or is more than 5 minutes off, the server:
   - records a **security alert** for the admin,
   - **checks the employee out immediately**,
@@ -80,7 +81,7 @@ VITE_API_URL="http://localhost:4000"
 VITE_AGENT_URL="http://127.0.0.1:4317"
 ```
 
-**Each laptop:** turn on Windows Settings > Privacy & security > **Location**, and Time & language > **Set time automatically**.
+**Each laptop:** turn on Windows Settings > Privacy & security > **Location**, and Time & language > **Set time automatically**. On Linux: keep Wi-Fi on (NetworkManager), automatic time on, and see `release/WorkLens-Agent/README.txt` for supported desktops. `WORKLENS_GEOLOCATE_URL` in `agent/.env` can point to another Ichnaea-compatible service (e.g. Google Geolocation with a key).
 
 ## Run
 
